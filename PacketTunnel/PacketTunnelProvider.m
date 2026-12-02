@@ -1,108 +1,12 @@
 #import <Foundation/Foundation.h>
 #import <NetworkExtension/NetworkExtension.h>
 #import <dlfcn.h>
-#import <mach-o/dyld.h>
-#import <sys/sysctl.h>
-#import <unistd.h>
-#import <stdlib.h>
-#import <string.h>
+#import "TSJBCheck.h"
 
 FOUNDATION_EXTERN int NSExtensionMain(int argc, const char *argv[]);
 
 @interface PacketTunnelProvider : NEPacketTunnelProvider
 @end
-
-static BOOL ts_isCurrentlyJailbroken(void)
-{
-    // 1. Check loaded dynamic libraries in current process (runtime-only, cleared on reboot)
-    const char *jbDylibs[] = {
-        "systemhook",
-        "ellekit",
-        "libhooker",
-        "MobileSubstrate",
-        "Substrate",
-        "Substitute",
-        "TweakInject",
-        ".jbroot-"
-    };
-    uint32_t imageCount = _dyld_image_count();
-    for (uint32_t i = 0; i < imageCount; i++) {
-        const char *name = _dyld_get_image_name(i);
-        if (!name) continue;
-        for (size_t j = 0; j < sizeof(jbDylibs) / sizeof(jbDylibs[0]); j++) {
-            if (strstr(name, jbDylibs[j]) != NULL) {
-                NSLog(@"[TSAutoLaunch] Active jailbreak detected via loaded dylib: %s", name);
-                return YES;
-            }
-        }
-    }
-
-    // 2. Check DYLD_INSERT_LIBRARIES environment variable
-    const char *dyldInsert = getenv("DYLD_INSERT_LIBRARIES");
-    if (dyldInsert && dyldInsert[0] != '\0') {
-        NSLog(@"[TSAutoLaunch] Active jailbreak detected via DYLD_INSERT_LIBRARIES: %s", dyldInsert);
-        return YES;
-    }
-
-    // 3. Check kern.bootargs (palera1n / checkra1n)
-    char bootargs[512] = {0};
-    size_t bootargsLen = sizeof(bootargs) - 1;
-    if (sysctlbyname("kern.bootargs", bootargs, &bootargsLen, NULL, 0) == 0 && bootargs[0] != '\0') {
-        if (strstr(bootargs, "rootdev=") != NULL ||
-            strstr(bootargs, "amfi=") != NULL ||
-            strstr(bootargs, "cs_enforcement_disable") != NULL) {
-            NSLog(@"[TSAutoLaunch] Active jailbreak detected via kern.bootargs");
-            return YES;
-        }
-    }
-
-    // 4. Check runtime-only PID/marker files in /tmp and /var/run (wiped on reboot)
-    const char *runtimeMarkers[] = {
-        "/tmp/jailbreakd.pid",
-        "/var/run/jailbreakd.pid",
-        "/var/run/substitute.pid",
-        "/tmp/.jailbroken"
-    };
-    for (size_t i = 0; i < sizeof(runtimeMarkers) / sizeof(runtimeMarkers[0]); i++) {
-        if (access(runtimeMarkers[i], F_OK) == 0) {
-            NSLog(@"[TSAutoLaunch] Active jailbreak detected via runtime marker: %s", runtimeMarkers[i]);
-            return YES;
-        }
-    }
-
-    // 5. Check active jailbreak-only daemons in process list
-    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0 };
-    size_t procSize = 0;
-    if (sysctl(mib, 4, NULL, &procSize, NULL, 0) == 0 && procSize > 0) {
-        struct kinfo_proc *procs = (struct kinfo_proc *)malloc(procSize);
-        if (procs) {
-            if (sysctl(mib, 4, procs, &procSize, NULL, 0) == 0) {
-                size_t count = procSize / sizeof(struct kinfo_proc);
-                const char *jbDaemons[] = {
-                    "jailbreakd",
-                    "amfidebilitate",
-                    "substituded",
-                    "jbd",
-                    "roothided",
-                    "ellekitd"
-                };
-                for (size_t i = 0; i < count; i++) {
-                    const char *comm = procs[i].kp_proc.p_comm;
-                    for (size_t j = 0; j < sizeof(jbDaemons) / sizeof(jbDaemons[0]); j++) {
-                        if (strcmp(comm, jbDaemons[j]) == 0) {
-                            NSLog(@"[TSAutoLaunch] Active jailbreak detected via running daemon: %s", comm);
-                            free(procs);
-                            return YES;
-                        }
-                    }
-                }
-            }
-            free(procs);
-        }
-    }
-
-    return NO;
-}
 
 static void ts_launchApp(NSString *bundleId, BOOL suspended)
 {
@@ -143,8 +47,9 @@ static void ts_autoLaunch(void)
         return;
     }
 
-    if (ts_isCurrentlyJailbroken()) {
-        NSLog(@"[TSAutoLaunch] Device is already in jailbroken state, skipping Auto Launch");
+    NSString *jbType = ts_detectActiveJailbreakType();
+    if (jbType) {
+        NSLog(@"[TSAutoLaunch] Device is already in jailbroken state (%@), skipping Auto Launch", jbType);
         return;
     }
 

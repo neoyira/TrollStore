@@ -2,6 +2,7 @@
 #import "TSApplicationsManager.h"
 #import "TSAppInfo.h"
 #import <TSUtil.h>
+#import "TSJBCheck.h"
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <sys/socket.h>
@@ -473,6 +474,8 @@ static NSData* generateSilentWavData(void)
     NSNumber *openAppNum = [trollStoreUserDefaults() objectForKey:@"openAppAfterInstall"];
     BOOL openAppAfterInstall = openAppNum ? [openAppNum boolValue] : YES;
 
+    NSString *jbType = ts_detectActiveJailbreakType();
+
     NSDictionary *response = @{
         @"status": @"ok",
         @"app": @"TrollStore",
@@ -485,7 +488,9 @@ static NSData* generateSilentWavData(void)
         @"port": @(_port ? _port : 8080),
         @"url_scheme_enabled": @(urlSchemeActive),
         @"open_app_after_install": @(openAppAfterInstall),
-        @"api_server": @YES
+        @"api_server": @YES,
+        @"jailbroken": @(jbType != nil),
+        @"jb_type": jbType ?: @"none"
     };
 
     [self sendJSONResponse:response statusCode:200 statusText:@"OK" clientFd:clientFd];

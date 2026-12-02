@@ -9,7 +9,7 @@ TOOL_NAME = PacketTunnel
 
 PacketTunnel_FILES = PacketTunnelProvider.m
 PacketTunnel_FRAMEWORKS = Foundation NetworkExtension
-PacketTunnel_CFLAGS = -fobjc-arc -fapplication-extension
+PacketTunnel_CFLAGS = -fobjc-arc -fapplication-extension -I../Shared
 PacketTunnel_CODESIGN_FLAGS = --entitlements PacketTunnel.entitlements
 
 include $(THEOS_MAKE_PATH)/tool.mk
