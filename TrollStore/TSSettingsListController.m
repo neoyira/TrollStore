@@ -412,7 +412,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 
 		PSSpecifier* autoLaunchGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
 		autoLaunchGroupSpecifier.name = @"Auto Launch on Boot";
-		[autoLaunchGroupSpecifier setProperty:@"Automatically wakes and launches your selected app on boot or network connect via On-Demand VPN wake. Leave target empty to launch Dopamine by default." forKey:@"footerText"];
+		[autoLaunchGroupSpecifier setProperty:@"Automatically wakes and launches your selected app on boot or network connect via On-Demand VPN wake. Automatically skipped when the device is already jailbroken. Leave target empty to launch Dopamine by default." forKey:@"footerText"];
 		[_specifiers addObject:autoLaunchGroupSpecifier];
 
 		PSSpecifier* autoLaunchToggle = [PSSpecifier preferenceSpecifierNamed:@"Auto Launch App"
@@ -424,7 +424,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 									edit:nil];
 		[autoLaunchToggle setProperty:APP_ID forKey:@"defaults"];
 		[autoLaunchToggle setProperty:@"autoLaunchEnabled" forKey:@"key"];
-		[autoLaunchToggle setProperty:@YES forKey:@"default"];
+		[autoLaunchToggle setProperty:@NO forKey:@"default"];
 		[_specifiers addObject:autoLaunchToggle];
 
 		PSSpecifier* targetAppSpecifier = [PSSpecifier preferenceSpecifierNamed:[self getTargetAppTitle:nil]
@@ -869,8 +869,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 	{
 		if(![tsDefaults objectForKey:@"autoLaunchEnabled"])
 		{
-			[tsDefaults setObject:@YES forKey:@"autoLaunchEnabled"];
-			return @YES;
+			return @NO;
 		}
 	}
 	if([key isEqualToString:@"enableAPIServer"])
