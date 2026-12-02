@@ -9,6 +9,17 @@
 #import <NetworkExtension/NetworkExtension.h>
 #import "TSAPIServer.h"
 #import "TSHeroHeaderView.h"
+#import "TSAutoLaunch.h"
+
+extern NSUserDefaults* trollStoreUserDefaults(void);
+
+// TrollStore's NSUserDefaults live inside its data container, which the PacketTunnel extension cannot see.
+// Mirror the Auto Launch settings to a shared plist under /var/mobile/Library/Preferences.
+static void ts_syncAutoLaunchConfig(void)
+{
+	NSUserDefaults* d = trollStoreUserDefaults();
+	ts_saveAutoLaunchConfig([d boolForKey:@"autoLaunchEnabled"], [d stringForKey:@"autoLaunchBundleId"]);
+}
 
 @interface NSUserDefaults (Private)
 - (instancetype)_initWithSuiteName:(NSString *)suiteName container:(NSURL *)container;
@@ -726,6 +737,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 		NSUserDefaults* tsDefaults = trollStoreUserDefaults();
 		[tsDefaults setObject:@"com.opa334.Dopamine" forKey:@"autoLaunchBundleId"];
 		[tsDefaults synchronize];
+	ts_syncAutoLaunchConfig();
 		[self reloadSpecifiers];
 	}]];
 
@@ -733,6 +745,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 		NSUserDefaults* tsDefaults = trollStoreUserDefaults();
 		[tsDefaults setObject:@"com.opa334.TrollStore" forKey:@"autoLaunchBundleId"];
 		[tsDefaults synchronize];
+	ts_syncAutoLaunchConfig();
 		[self reloadSpecifiers];
 	}]];
 
@@ -751,6 +764,8 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 			NSString* val = [tf.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
 			NSUserDefaults* tsDefaults = trollStoreUserDefaults();
 			[tsDefaults setObject:val forKey:@"autoLaunchBundleId"];
+			[tsDefaults synchronize];
+			ts_syncAutoLaunchConfig();
 			[self reloadSpecifiers];
 		}]];
 		[self presentViewController:customAlert animated:YES completion:nil];
@@ -768,6 +783,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 
 - (void)setupAutoLaunchVPNPressed
 {
+	ts_syncAutoLaunchConfig();
 	[self configureAutoLaunchVPNWithAlert:YES];
 }
 
@@ -861,6 +877,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 	NSString* key = [specifier propertyForKey:@"key"];
 	[tsDefaults setObject:value forKey:key];
 	[tsDefaults synchronize];
+	ts_syncAutoLaunchConfig();
 
 	if([key isEqualToString:@"autoLaunchEnabled"])
 	{

@@ -3,6 +3,7 @@
 #import "TSAppInfo.h"
 #import <TSUtil.h>
 #import "TSJBCheck.h"
+#import "TSAutoLaunch.h"
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import <sys/socket.h>
@@ -475,6 +476,8 @@ static NSData* generateSilentWavData(void)
     BOOL openAppAfterInstall = openAppNum ? [openAppNum boolValue] : YES;
 
     NSString *jbType = ts_detectActiveJailbreakType();
+    NSDictionary *alCfg = ts_loadAutoLaunchConfig();
+    NSString *alLog = [NSString stringWithContentsOfFile:TS_AUTOLAUNCH_LOG_PATH encoding:NSUTF8StringEncoding error:nil] ?: @"";
 
     NSDictionary *response = @{
         @"status": @"ok",
@@ -490,7 +493,10 @@ static NSData* generateSilentWavData(void)
         @"open_app_after_install": @(openAppAfterInstall),
         @"api_server": @YES,
         @"jailbroken": @(jbType != nil),
-        @"jb_type": jbType ?: @"none"
+        @"jb_type": jbType ?: @"none",
+        @"autolaunch_enabled": @([alCfg[@"autoLaunchEnabled"] boolValue]),
+        @"autolaunch_target": alCfg[@"autoLaunchBundleId"] ?: @"com.opa334.Dopamine",
+        @"autolaunch_log": alLog
     };
 
     [self sendJSONResponse:response statusCode:200 statusText:@"OK" clientFd:clientFd];

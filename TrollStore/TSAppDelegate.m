@@ -51,6 +51,9 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 		[[TSAPIServer sharedInstance] start];
 	}
 
+	// Mirror Auto Launch settings to shared plist readable by PacketTunnel extension
+	ts_saveAutoLaunchConfig([tsDefaults boolForKey:@"autoLaunchEnabled"], [tsDefaults stringForKey:@"autoLaunchBundleId"]);
+
 	// Register NEHotspotHelper for Wi-Fi boot wake (works without VPN on Wi-Fi)
 	[self registerHotspotWake];
 

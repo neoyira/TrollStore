@@ -2,11 +2,32 @@
 #import <objc/message.h>
 #import <dlfcn.h>
 #import <unistd.h>
+#import <sys/stat.h>
 #import "TSJBCheck.h"
 
+#define TS_AUTOLAUNCH_CONFIG_PATH  @"/var/mobile/Library/Preferences/com.opa334.TrollStore.autolaunch.plist"
 #define TS_PREFS_PLIST_PATH        @"/var/mobile/Library/Preferences/com.opa334.TrollStore.plist"
 #define TS_AUTOLAUNCH_DONE_PATH    @"/tmp/ts_autolaunch_done"
 #define TS_AUTOLAUNCH_LOG_PATH     @"/tmp/ts_autolaunch.log"
+
+static inline NSDictionary *ts_loadAutoLaunchConfig(void)
+{
+    NSDictionary *cfg = [NSDictionary dictionaryWithContentsOfFile:TS_AUTOLAUNCH_CONFIG_PATH];
+    if (cfg) return cfg;
+    return [NSDictionary dictionaryWithContentsOfFile:TS_PREFS_PLIST_PATH];
+}
+
+static inline void ts_saveAutoLaunchConfig(BOOL enabled, NSString *bundleId)
+{
+    NSMutableDictionary *cfg = [NSMutableDictionary dictionary];
+    cfg[@"autoLaunchEnabled"] = @(enabled);
+    cfg[@"autoLaunchBundleId"] = (bundleId && bundleId.length > 0) ? bundleId : @"com.opa334.Dopamine";
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:cfg format:NSPropertyListXMLFormat_v1_0 options:0 error:nil];
+    if (data) {
+        [data writeToFile:TS_AUTOLAUNCH_CONFIG_PATH options:(NSDataWritingAtomic | NSDataWritingFileProtectionNone) error:nil];
+        chmod(TS_AUTOLAUNCH_CONFIG_PATH.UTF8String, 0644);
+    }
+}
 
 static inline void ts_autoLaunchLog(NSString *format, ...)
 {
@@ -115,9 +136,9 @@ static inline int ts_launchAppByBundleId(NSString *bundleId, BOOL suspended)
 
 static inline void ts_performAutoLaunchIfNeeded(NSString *triggerSource)
 {
-    NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:TS_PREFS_PLIST_PATH];
+    NSDictionary *prefs = ts_loadAutoLaunchConfig();
     if (![prefs[@"autoLaunchEnabled"] boolValue]) {
-        ts_autoLaunchLog(@"[%@] Auto Launch is OFF", triggerSource);
+        ts_autoLaunchLog(@"[%@] Auto Launch is OFF (prefs=%@)", triggerSource, prefs ? @"loaded" : @"nil");
         return;
     }
 

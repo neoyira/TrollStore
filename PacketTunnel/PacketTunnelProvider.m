@@ -25,8 +25,8 @@ FOUNDATION_EXTERN int NSExtensionMain(int argc, const char *argv[]);
     [self setTunnelNetworkSettings:settings completionHandler:^(NSError *error) {
         completionHandler(error);
         if (!error) {
-            int delaySeconds = 5;
-            NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:TS_PREFS_PLIST_PATH];
+            int delaySeconds = 3;
+            NSDictionary *prefs = ts_loadAutoLaunchConfig();
             if (prefs[@"autoLaunchDelay"]) {
                 delaySeconds = [prefs[@"autoLaunchDelay"] intValue];
                 if (delaySeconds < 2) delaySeconds = 2;
