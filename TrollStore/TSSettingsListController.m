@@ -8,6 +8,7 @@
 #import "TSDonateListController.h"
 #import <NetworkExtension/NetworkExtension.h>
 #import "TSAPIServer.h"
+#import "TSHeroHeaderView.h"
 
 @interface NSUserDefaults (Private)
 - (instancetype)_initWithSuiteName:(NSString *)suiteName container:(NSURL *)container;
@@ -19,6 +20,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 - (void)viewDidLoad
 {
 	[super viewDidLoad];
+	self.table.tableHeaderView = [[TSHeroHeaderView alloc] initWithWidth:CGRectGetWidth(self.table.bounds)];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reloadSpecifiers) name:UIApplicationWillEnterForegroundNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reloadSpecifiers) name:@"TrollStoreReloadSettingsNotification" object:nil];
 
@@ -69,6 +71,27 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 	}
 #endif
 	[self reloadSpecifiers];
+}
+
+- (void)viewWillAppear:(BOOL)animated
+{
+	[super viewWillAppear:animated];
+	if ([self.table.tableHeaderView isKindOfClass:[TSHeroHeaderView class]]) {
+		[(TSHeroHeaderView *)self.table.tableHeaderView refreshStatus];
+	}
+}
+
+- (void)viewDidLayoutSubviews
+{
+	[super viewDidLayoutSubviews];
+	UIView *header = self.table.tableHeaderView;
+	CGFloat width = CGRectGetWidth(self.table.bounds);
+	if (header && width > 0.0 && CGRectGetWidth(header.frame) != width) {
+		CGRect frame = header.frame;
+		frame.size.width = width;
+		header.frame = frame;
+		self.table.tableHeaderView = header;
+	}
 }
 
 - (NSMutableArray*)specifiers
@@ -858,6 +881,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 		{
 			[[TSAPIServer sharedInstance] stop];
 		}
+		[[NSNotificationCenter defaultCenter] postNotificationName:TSAPIStatusDidChangeNotification object:nil];
 	}
 }
 

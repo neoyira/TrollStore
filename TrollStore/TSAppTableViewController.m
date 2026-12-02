@@ -4,6 +4,7 @@
 #import <TSPresentationDelegate.h>
 #import "TSInstallationController.h"
 #import "TSUtil.h"
+#import "TSHeroHeaderView.h"
 @import UniformTypeIdentifiers;
 
 #define ICON_FORMAT_IPAD 8
@@ -110,9 +111,31 @@ UIImage* imageWithSize(UIImage* image, CGSize size)
 	
 	self.tableView.allowsMultipleSelectionDuringEditing = NO;
 	self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
+	self.tableView.tableHeaderView = [[TSHeroHeaderView alloc] initWithWidth:CGRectGetWidth(self.tableView.bounds)];
 
 	[self _setUpNavigationBar];
 	[self _setUpSearchBar];
+}
+
+- (void)viewWillAppear:(BOOL)animated
+{
+	[super viewWillAppear:animated];
+	if ([self.tableView.tableHeaderView isKindOfClass:[TSHeroHeaderView class]]) {
+		[(TSHeroHeaderView *)self.tableView.tableHeaderView refreshStatus];
+	}
+}
+
+- (void)viewDidLayoutSubviews
+{
+	[super viewDidLayoutSubviews];
+	UIView *header = self.tableView.tableHeaderView;
+	CGFloat width = CGRectGetWidth(self.tableView.bounds);
+	if (header && width > 0.0 && CGRectGetWidth(header.frame) != width) {
+		CGRect frame = header.frame;
+		frame.size.width = width;
+		header.frame = frame;
+		self.tableView.tableHeaderView = header;
+	}
 }
 
 - (void)_setUpNavigationBar
