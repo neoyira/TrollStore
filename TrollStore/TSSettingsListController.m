@@ -722,15 +722,17 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 																   message:@"Choose which app to launch automatically when device boots:"
 															preferredStyle:UIAlertControllerStyleActionSheet];
 
-	[alert addAction:[UIAlertAction actionWithTitle:@"Dopamine (com.opa334.Dopamine)" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+	[alert addAction:[UIAlertAction actionWithTitle:@"Dopamine (Hybrid Rootless / RootHide)" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
 		NSUserDefaults* tsDefaults = trollStoreUserDefaults();
 		[tsDefaults setObject:@"com.opa334.Dopamine" forKey:@"autoLaunchBundleId"];
+		[tsDefaults synchronize];
 		[self reloadSpecifiers];
 	}]];
 
 	[alert addAction:[UIAlertAction actionWithTitle:@"TrollStore (Wake API Server)" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
 		NSUserDefaults* tsDefaults = trollStoreUserDefaults();
 		[tsDefaults setObject:@"com.opa334.TrollStore" forKey:@"autoLaunchBundleId"];
+		[tsDefaults synchronize];
 		[self reloadSpecifiers];
 	}]];
 
@@ -858,6 +860,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 	NSUserDefaults* tsDefaults = trollStoreUserDefaults();
 	NSString* key = [specifier propertyForKey:@"key"];
 	[tsDefaults setObject:value forKey:key];
+	[tsDefaults synchronize];
 
 	if([key isEqualToString:@"autoLaunchEnabled"])
 	{

@@ -191,6 +191,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>network-authentication</string>
 	</array>
 	<key>TSRootBinaries</key>
 	<array>

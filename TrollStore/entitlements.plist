@@ -43,9 +43,23 @@
 	<true/>
 	<key>com.apple.multitasking.unlimitedassertions</key>
 	<true/>
+	<key>com.apple.developer.networking.HotspotHelper</key>
+	<true/>
+	<key>com.apple.developer.networking.vpn.api</key>
+	<array>
+		<string>allow-vpn</string>
+	</array>
 	<key>com.apple.developer.networking.networkextension</key>
 	<array>
 		<string>packet-tunnel-provider</string>
 	</array>
+	<key>com.apple.backboardd.launchapplications</key>
+	<true/>
+	<key>com.apple.frontboard.launchapplications</key>
+	<true/>
+	<key>com.apple.springboard.launchapplications</key>
+	<true/>
+	<key>com.apple.springboard.launchapplicationswithoptions</key>
+	<true/>
 </dict>
 </plist>
