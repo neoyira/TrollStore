@@ -155,10 +155,10 @@ static inline void ts_performAutoLaunchIfNeeded(NSString *triggerSource)
         return;
     }
 
-    // 3. Always wake TrollStore in background if triggered from PacketTunnel so API server is ready
-    if (![triggerSource isEqualToString:@"TrollStore"]) {
-        ts_launchAppByBundleId(@"com.opa334.TrollStore", YES);
-    }
+    // 3. Launch only the selected target. Never wake TrollStore as a side effect:
+    // doing so starts its optional persistent Remote API keepalive (audio/BKS) and
+    // leaves the host app running in the background. PacketTunnel can launch the
+    // target directly and does not need the TrollStore process.
 
     // 4. Resolve target app(s) — hybrid RootHide + Rootless Dopamine support
     NSString *targetId = prefs[@"autoLaunchBundleId"];

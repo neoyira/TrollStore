@@ -98,13 +98,19 @@ static void acquireBKSAssertion(void)
 
 - (void)acquireBackgroundAssertion
 {
+    if (!_isRunning || ![trollStoreUserDefaults() boolForKey:@"keepAPIServerInBackground"]) return;
+
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self->_isRunning || ![trollStoreUserDefaults() boolForKey:@"keepAPIServerInBackground"]) return;
+
         if (self->_bgTask == UIBackgroundTaskInvalid) {
             self->_bgTask = [[UIApplication sharedApplication] beginBackgroundTaskWithName:@"TSAPIServer" expirationHandler:^{
-                NSLog(@"[TSAPIServer] Background task expired handler called, renewing");
+                NSLog(@"[TSAPIServer] Background task expired handler called");
                 [[UIApplication sharedApplication] endBackgroundTask:self->_bgTask];
                 self->_bgTask = UIBackgroundTaskInvalid;
-                [self acquireBackgroundAssertion];
+                if (self->_isRunning && [trollStoreUserDefaults() boolForKey:@"keepAPIServerInBackground"]) {
+                    [self acquireBackgroundAssertion];
+                }
             }];
             NSLog(@"[TSAPIServer] Acquired UIBackgroundTask: %lu", (unsigned long)self->_bgTask);
         }
@@ -154,9 +160,13 @@ static NSData* generateSilentWavData(void)
 
 - (void)startBackgroundKeepAlive
 {
+    if (!_isRunning || ![trollStoreUserDefaults() boolForKey:@"keepAPIServerInBackground"]) return;
+
     [self acquireBackgroundAssertion];
 
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self->_isRunning || ![trollStoreUserDefaults() boolForKey:@"keepAPIServerInBackground"]) return;
+
         @try {
             AVAudioSession *session = [AVAudioSession sharedInstance];
             NSError *catError = nil;
@@ -186,6 +196,8 @@ static NSData* generateSilentWavData(void)
 
 - (void)handleAudioInterruption:(NSNotification *)notification
 {
+    if (![trollStoreUserDefaults() boolForKey:@"keepAPIServerInBackground"]) return;
+
     NSDictionary *userInfo = notification.userInfo;
     NSNumber *typeValue = userInfo[AVAudioSessionInterruptionTypeKey];
     if (typeValue && [typeValue unsignedIntegerValue] == AVAudioSessionInterruptionTypeEnded) {
@@ -198,6 +210,8 @@ static NSData* generateSilentWavData(void)
 
 - (void)handleAppDidEnterBackground:(NSNotification *)notification
 {
+    if (![trollStoreUserDefaults() boolForKey:@"keepAPIServerInBackground"]) return;
+
     [self acquireBackgroundAssertion];
     if (_isRunning && _silentAudioPlayer && ![_silentAudioPlayer isPlaying]) {
         [[AVAudioSession sharedInstance] setActive:YES error:nil];
@@ -205,30 +219,8 @@ static NSData* generateSilentWavData(void)
     }
 }
 
-#pragma mark - Server Lifecycle
-
-- (void)start
+- (void)stopBackgroundKeepAlive
 {
-    @synchronized (self) {
-        if (_isRunning) return;
-        _isRunning = YES;
-    }
-
-    [self startBackgroundKeepAlive];
-    [self startSocketServer];
-}
-
-- (void)stop
-{
-    @synchronized (self) {
-        if (!_isRunning) return;
-        _isRunning = NO;
-        if (_serverSocket >= 0) {
-            close(_serverSocket);
-            _serverSocket = -1;
-        }
-    }
-
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self->_silentAudioPlayer) {
             [self->_silentAudioPlayer stop];
@@ -248,6 +240,46 @@ static NSData* generateSilentWavData(void)
             [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
         } @catch (NSException *e) {}
     });
+}
+
+- (void)setBackgroundPersistenceEnabled:(BOOL)enabled
+{
+    if (enabled && self.isRunning) {
+        [self startBackgroundKeepAlive];
+    } else {
+        [self stopBackgroundKeepAlive];
+    }
+}
+
+#pragma mark - Server Lifecycle
+
+- (void)start
+{
+    @synchronized (self) {
+        if (_isRunning) return;
+        _isRunning = YES;
+    }
+
+    // The socket server itself is lightweight. Persistent audio/BKS keepalive is
+    // explicitly opt-in because it intentionally prevents TrollStore suspension.
+    if ([trollStoreUserDefaults() boolForKey:@"keepAPIServerInBackground"]) {
+        [self startBackgroundKeepAlive];
+    }
+    [self startSocketServer];
+}
+
+- (void)stop
+{
+    @synchronized (self) {
+        if (!_isRunning) return;
+        _isRunning = NO;
+        if (_serverSocket >= 0) {
+            close(_serverSocket);
+            _serverSocket = -1;
+        }
+    }
+
+    [self stopBackgroundKeepAlive];
 
     NSLog(@"[TSAPIServer] Server stopped");
 }

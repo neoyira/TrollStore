@@ -1,26 +1,12 @@
 #import "TSAppDelegate.h"
 #import "TSRootViewController.h"
 #import <TSUtil.h>
-#import <NetworkExtension/NetworkExtension.h>
 #import "TSAPIServer.h"
 #import "TSAutoLaunch.h"
 
 extern NSUserDefaults* trollStoreUserDefaults(void);
 
 @implementation TSAppDelegate
-
-- (void)registerHotspotWake
-{
-	NSDictionary *options = @{ kNEHotspotHelperOptionDisplayName : @"TrollStore" };
-	[NEHotspotHelper registerWithOptions:options queue:dispatch_get_global_queue(QOS_CLASS_UTILITY, 0) handler:^(NEHotspotHelperCommand * _Nonnull cmd) {
-		if (cmd.commandType != kNEHotspotHelperCommandTypeNone) {
-			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)),
-						   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-				ts_performAutoLaunchIfNeeded(@"HotspotHelper");
-			});
-		}
-	}];
-}
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
 	// Auto migrate installAlertConfiguration to Never (2)
@@ -54,17 +40,9 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 	// Mirror Auto Launch settings to shared plist readable by PacketTunnel extension
 	ts_saveAutoLaunchConfig([tsDefaults boolForKey:@"autoLaunchEnabled"], [tsDefaults stringForKey:@"autoLaunchBundleId"]);
 
-	// Register NEHotspotHelper for Wi-Fi boot wake (works without VPN on Wi-Fi)
-	[self registerHotspotWake];
-
-	// If launched in background on boot (e.g. via HotspotHelper or PacketTunnel), run hybrid auto-launch check
-	if (application.applicationState == UIApplicationStateBackground)
-	{
-		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)),
-					   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-			ts_performAutoLaunchIfNeeded(@"TrollStore");
-		});
-	}
+	// Auto Launch is performed entirely inside PacketTunnel. Do not register
+	// NEHotspotHelper or run it from TrollStore: either path can wake the host app,
+	// which also starts the optional persistent Remote API keepalive.
 
 	return YES;
 }

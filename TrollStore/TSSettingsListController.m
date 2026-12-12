@@ -419,7 +419,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 
 		PSSpecifier* remoteAPIGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
 		remoteAPIGroupSpecifier.name = @"Remote Control";
-		[remoteAPIGroupSpecifier setProperty:@"Enables an ultra-lightweight BSD HTTP socket server on port 8080 with background persistence. Allows remote installation, opening apps, and status queries via Wi-Fi or USB." forKey:@"footerText"];
+		[remoteAPIGroupSpecifier setProperty:@"Enables a lightweight HTTP socket server on port 8080 while TrollStore is active. Background persistence is optional because keeping the app awake continuously can increase battery usage." forKey:@"footerText"];
 		[_specifiers addObject:remoteAPIGroupSpecifier];
 
 		PSSpecifier* enableAPIServerToggle = [PSSpecifier preferenceSpecifierNamed:@"Remote API Server"
@@ -434,6 +434,18 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 		[enableAPIServerToggle setProperty:@YES forKey:@"default"];
 		[_specifiers addObject:enableAPIServerToggle];
 
+		PSSpecifier* keepAPIBackgroundToggle = [PSSpecifier preferenceSpecifierNamed:@"Keep Remote API in Background"
+									target:self
+									set:@selector(setPreferenceValue:specifier:)
+									get:@selector(readPreferenceValue:)
+									detail:nil
+									cell:PSSwitchCell
+									edit:nil];
+		[keepAPIBackgroundToggle setProperty:APP_ID forKey:@"defaults"];
+		[keepAPIBackgroundToggle setProperty:@"keepAPIServerInBackground" forKey:@"key"];
+		[keepAPIBackgroundToggle setProperty:@NO forKey:@"default"];
+		[_specifiers addObject:keepAPIBackgroundToggle];
+
 		PSSpecifier* apiPortSpecifier = [PSSpecifier preferenceSpecifierNamed:@"Port"
 									target:self
 									set:nil
@@ -446,7 +458,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 
 		PSSpecifier* autoLaunchGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
 		autoLaunchGroupSpecifier.name = @"Auto Launch on Boot";
-		[autoLaunchGroupSpecifier setProperty:@"Automatically wakes and launches your selected app on boot or network connect via On-Demand VPN wake. Automatically skipped when the device is already jailbroken. Leave target empty to launch Dopamine by default." forKey:@"footerText"];
+		[autoLaunchGroupSpecifier setProperty:@"Launches the selected app directly through the no-traffic On-Demand VPN trigger. TrollStore is not kept running in the background. Automatically skipped when the device is already jailbroken. Leave target empty to launch Dopamine by default." forKey:@"footerText"];
 		[_specifiers addObject:autoLaunchGroupSpecifier];
 
 		PSSpecifier* autoLaunchToggle = [PSSpecifier preferenceSpecifierNamed:@"Auto Launch App"
@@ -891,6 +903,13 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 		}
 	}
 
+	if([key isEqualToString:@"keepAPIServerInBackground"])
+	{
+		// Toggle only the persistence resources; keep the listener untouched so
+		// active connections and the accept loop cannot race a socket restart.
+		[[TSAPIServer sharedInstance] setBackgroundPersistenceEnabled:[(NSNumber*)value boolValue]];
+	}
+
 	if([key isEqualToString:@"enableAPIServer"])
 	{
 		if([(NSNumber*)value boolValue])
@@ -912,6 +931,13 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 	if([key isEqualToString:@"autoLaunchEnabled"])
 	{
 		if(![tsDefaults objectForKey:@"autoLaunchEnabled"])
+		{
+			return @NO;
+		}
+	}
+	if([key isEqualToString:@"keepAPIServerInBackground"])
+	{
+		if(![tsDefaults objectForKey:@"keepAPIServerInBackground"])
 		{
 			return @NO;
 		}

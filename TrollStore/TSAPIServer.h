@@ -10,6 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)sharedInstance;
 - (void)start;
 - (void)stop;
+- (void)setBackgroundPersistenceEnabled:(BOOL)enabled;
 
 @end
 
