@@ -22,13 +22,13 @@ jobs:
           export HOMEBREW_NO_INSTALL_UPGRADE=1
           export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
 
-          # Install libplist (skipping unrelated Homebrew upgrades) and compile ldid natively
-          brew install libplist
-          export PKG_CONFIG_PATH="$BREW_PREFIX/opt/openssl@3/lib/pkgconfig:$BREW_PREFIX/opt/libplist/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
-          git clone --depth=1 https://github.com/ProcursusTeam/ldid.git /tmp/ldid-src
-          make -C /tmp/ldid-src
-          sudo install -m 755 /tmp/ldid-src/ldid /usr/local/bin/ldid
-          ldid 2>&1 | head -n 2
+          # Install saurik's ldid (supports -K../legacy.p12) without upgrading preinstalled openssl@3/cmake
+          brew install ldid || true
+          if [ ! -x /usr/local/bin/ldid ] && [ -x "$BREW_PREFIX/opt/ldid/bin/ldid" ]; then
+            sudo ln -sf "$BREW_PREFIX/opt/ldid/bin/ldid" /usr/local/bin/ldid
+          fi
+          command -v ldid
+          ldid 2>&1 | head -n 2 || true
 
           # Provide standalone libarchive public headers for iOS SDK cross-compilation
           mkdir -p "$BREW_PREFIX/opt/libarchive/include"
@@ -36,6 +36,7 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/libarchive/libarchive/v3.7.7/libarchive/archive_entry.h -o "$BREW_PREFIX/opt/libarchive/include/archive_entry.h"
 
           # Verify preinstalled openssl@3 and pkg-config
+          export PKG_CONFIG_PATH="$BREW_PREFIX/opt/openssl@3/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
           pkg-config --modversion libcrypto
 
       - name: Install Theos
