@@ -2,4 +2,6 @@
 
 @interface TSAppDelegate : UIResponder <UIApplicationDelegate>
 
+- (void)registerHotspotWakeIfEnabled;
+
 @end

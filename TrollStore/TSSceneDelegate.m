@@ -3,7 +3,10 @@
 #import "TSUtil.h"
 #import "TSApplicationsManager.h"
 #import "TSInstallationController.h"
+#import "TSAPIServer.h"
 #import <TSPresentationDelegate.h>
+
+extern NSUserDefaults* trollStoreUserDefaults(void);
 
 @implementation TSSceneDelegate
 
@@ -171,6 +174,13 @@
 	{
 		[self handleLdidCheck];
 	}
+
+	NSUserDefaults *tsDefaults = trollStoreUserDefaults();
+	NSNumber *apiEnabled = [tsDefaults objectForKey:@"enableAPIServer"];
+	if (!apiEnabled || [apiEnabled boolValue])
+	{
+		[[TSAPIServer sharedInstance] start];
+	}
 }
 
 
@@ -197,6 +207,12 @@
 - (void)sceneWillEnterForeground:(UIScene *)scene {
 	// Called as the scene transitions from the background to the foreground.
 	// Use this method to undo the changes made on entering the background.
+	NSUserDefaults *tsDefaults = trollStoreUserDefaults();
+	NSNumber *apiEnabled = [tsDefaults objectForKey:@"enableAPIServer"];
+	if (!apiEnabled || [apiEnabled boolValue])
+	{
+		[[TSAPIServer sharedInstance] start];
+	}
 }
 
 
@@ -204,6 +220,10 @@
 	// Called as the scene transitions from the foreground to the background.
 	// Use this method to save data, release shared resources, and store enough scene-specific state information
 	// to restore the scene back to its current state.
+	if (![trollStoreUserDefaults() boolForKey:@"keepAPIServerInBackground"])
+	{
+		[[TSAPIServer sharedInstance] stop];
+	}
 }
 
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts

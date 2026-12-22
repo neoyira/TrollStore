@@ -1,12 +1,41 @@
 #import "TSAppDelegate.h"
 #import "TSRootViewController.h"
 #import <TSUtil.h>
+#import <NetworkExtension/NetworkExtension.h>
 #import "TSAPIServer.h"
 #import "TSAutoLaunch.h"
 
 extern NSUserDefaults* trollStoreUserDefaults(void);
 
 @implementation TSAppDelegate
+
+- (void)registerHotspotWakeIfEnabled
+{
+	static BOOL s_hotspotRegistered = NO;
+	NSUserDefaults *tsDefaults = trollStoreUserDefaults();
+	if (![tsDefaults boolForKey:@"autoLaunchEnabled"] || s_hotspotRegistered)
+	{
+		return;
+	}
+	s_hotspotRegistered = YES;
+
+	NSDictionary *options = @{ kNEHotspotHelperOptionDisplayName : @"TrollStore" };
+	[NEHotspotHelper registerWithOptions:options queue:dispatch_get_global_queue(QOS_CLASS_UTILITY, 0) handler:^(NEHotspotHelperCommand * _Nonnull cmd) {
+		// Deliver response immediately so nehelper never holds a background assertion on TrollStore.
+		NEHotspotHelperResponse *response = [cmd createResponse:kNEHotspotHelperResultUnsupportedNetwork];
+		[response deliver];
+
+		if (cmd.commandType == kNEHotspotHelperCommandTypeNone) return;
+		if (ts_isAutoLaunchDoneThisBoot()) return;
+
+		NSDictionary *cfg = ts_loadAutoLaunchConfig();
+		if (![cfg[@"autoLaunchEnabled"] boolValue]) return;
+
+		dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+			ts_performAutoLaunchIfNeeded(@"HotspotHelper");
+		});
+	}];
+}
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
 	// Auto migrate installAlertConfiguration to Never (2)
@@ -27,22 +56,42 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 		});
 	}
 
-	// Auto start Remote API Server (always ON by default)
+	// Default Remote API Server to ON (only active in foreground unless background persistence is enabled)
 	if([tsDefaults objectForKey:@"enableAPIServer"] == nil)
 	{
 		[tsDefaults setObject:@YES forKey:@"enableAPIServer"];
 	}
-	if([[tsDefaults objectForKey:@"enableAPIServer"] boolValue])
+
+	BOOL isBackgroundLaunch = (application.applicationState == UIApplicationStateBackground);
+	BOOL keepAPIBackground = [tsDefaults boolForKey:@"keepAPIServerInBackground"];
+	if([[tsDefaults objectForKey:@"enableAPIServer"] boolValue] && (!isBackgroundLaunch || keepAPIBackground))
 	{
 		[[TSAPIServer sharedInstance] start];
 	}
 
 	// Mirror Auto Launch settings to shared plist readable by PacketTunnel extension
-	ts_saveAutoLaunchConfig([tsDefaults boolForKey:@"autoLaunchEnabled"], [tsDefaults stringForKey:@"autoLaunchBundleId"]);
+	BOOL autoLaunchEnabled = [tsDefaults boolForKey:@"autoLaunchEnabled"];
+	ts_saveAutoLaunchConfig(autoLaunchEnabled, [tsDefaults stringForKey:@"autoLaunchBundleId"]);
 
-	// Auto Launch is performed entirely inside PacketTunnel. Do not register
-	// NEHotspotHelper or run it from TrollStore: either path can wake the host app,
-	// which also starts the optional persistent Remote API keepalive.
+	// Only register NEHotspotHelper when Auto Launch is enabled
+	if (autoLaunchEnabled)
+	{
+		[self registerHotspotWakeIfEnabled];
+
+		// If woken in background on boot (e.g. via HotspotHelper), perform Auto Launch without starting API keepalive
+		if (isBackgroundLaunch && !ts_isAutoLaunchDoneThisBoot())
+		{
+			dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
+			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), q, ^{
+				if (!ts_performAutoLaunchIfNeeded(@"TrollStore-BG"))
+				{
+					dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6 * NSEC_PER_SEC)), q, ^{
+						ts_performAutoLaunchIfNeeded(@"TrollStore-BG-Retry");
+					});
+				}
+			});
+		}
+	}
 
 	return YES;
 }

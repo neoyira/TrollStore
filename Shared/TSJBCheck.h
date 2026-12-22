@@ -25,11 +25,32 @@ typedef int (*ts_xpc_pipe_routine_with_flags_t)(void *pipe, void *msg, void **re
 typedef void (*ts_xpc_release_t)(void *obj);
 typedef void *(*ts_xpc_get_type_t)(void *obj);
 
+static inline void *ts_jbserver_bootstrap_pipe(void)
+{
+    static void *s_bootstrapPipe = NULL;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        ts_xpc_pipe_create_from_port_t p_pipe_create = (ts_xpc_pipe_create_from_port_t)dlsym(RTLD_DEFAULT, "xpc_pipe_create_from_port");
+        if (!p_pipe_create) return;
+
+        // Acquire a dedicated send right via task_get_special_port so we never
+        // deallocate or corrupt the process's own bootstrap_port send right.
+        // Cache the pipe for process lifetime, matching Dopamine's jbclient_xpc.
+        mach_port_t bp = MACH_PORT_NULL;
+        if (task_get_special_port(mach_task_self(), TASK_BOOTSTRAP_PORT, &bp) == KERN_SUCCESS && bp != MACH_PORT_NULL) {
+            s_bootstrapPipe = p_pipe_create(bp, 0);
+            if (!s_bootstrapPipe) {
+                mach_port_deallocate(mach_task_self(), bp);
+            }
+        }
+    });
+    return s_bootstrapPipe;
+}
+
 static inline void *ts_jbserver_xpc_send(uint64_t domain, uint64_t action)
 {
     static ts_xpc_dictionary_create_t p_dict_create = NULL;
     static ts_xpc_dictionary_set_uint64_t p_dict_set_uint64 = NULL;
-    static ts_xpc_pipe_create_from_port_t p_pipe_create = NULL;
     static ts_xpc_pipe_routine_with_flags_t p_pipe_routine = NULL;
     static ts_xpc_release_t p_release = NULL;
     static ts_xpc_get_type_t p_get_type = NULL;
@@ -39,30 +60,23 @@ static inline void *ts_jbserver_xpc_send(uint64_t domain, uint64_t action)
     dispatch_once(&onceToken, ^{
         p_dict_create = (ts_xpc_dictionary_create_t)dlsym(RTLD_DEFAULT, "xpc_dictionary_create");
         p_dict_set_uint64 = (ts_xpc_dictionary_set_uint64_t)dlsym(RTLD_DEFAULT, "xpc_dictionary_set_uint64");
-        p_pipe_create = (ts_xpc_pipe_create_from_port_t)dlsym(RTLD_DEFAULT, "xpc_pipe_create_from_port");
         p_pipe_routine = (ts_xpc_pipe_routine_with_flags_t)dlsym(RTLD_DEFAULT, "xpc_pipe_routine_with_flags");
         p_release = (ts_xpc_release_t)dlsym(RTLD_DEFAULT, "xpc_release");
         p_get_type = (ts_xpc_get_type_t)dlsym(RTLD_DEFAULT, "xpc_get_type");
         p_type_dict = dlsym(RTLD_DEFAULT, "_xpc_type_dictionary");
     });
 
-    if (!p_dict_create || !p_dict_set_uint64 || !p_pipe_create || !p_pipe_routine || !p_release) {
+    if (!p_dict_create || !p_dict_set_uint64 || !p_pipe_routine || !p_release) {
         return NULL;
     }
 
-    mach_port_t port = bootstrap_port;
-    if (port == MACH_PORT_NULL) {
-        return NULL;
-    }
-
-    void *xpipe = p_pipe_create(port, 0);
+    void *xpipe = ts_jbserver_bootstrap_pipe();
     if (!xpipe) {
         return NULL;
     }
 
     void *xmsg = p_dict_create(NULL, NULL, 0);
     if (!xmsg) {
-        p_release(xpipe);
         return NULL;
     }
 
@@ -72,7 +86,6 @@ static inline void *ts_jbserver_xpc_send(uint64_t domain, uint64_t action)
     void *xreply = NULL;
     int err = p_pipe_routine(xpipe, xmsg, &xreply, 0);
     p_release(xmsg);
-    p_release(xpipe);
 
     if (err != 0 || !xreply) {
         if (xreply) p_release(xreply);

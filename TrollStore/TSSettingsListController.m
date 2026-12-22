@@ -8,6 +8,7 @@
 #import "TSDonateListController.h"
 #import <NetworkExtension/NetworkExtension.h>
 #import "TSAPIServer.h"
+#import "TSAppDelegate.h"
 #import "TSHeroHeaderView.h"
 #import "TSAutoLaunch.h"
 
@@ -419,7 +420,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 
 		PSSpecifier* remoteAPIGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
 		remoteAPIGroupSpecifier.name = @"Remote Control";
-		[remoteAPIGroupSpecifier setProperty:@"Enables a lightweight HTTP socket server on port 8080 while TrollStore is active. Background persistence is optional because keeping the app awake continuously can increase battery usage." forKey:@"footerText"];
+		[remoteAPIGroupSpecifier setProperty:@"Enables Remote API on port 8080 while TrollStore is open. Enable background mode only if you need access after closing the app." forKey:@"footerText"];
 		[_specifiers addObject:remoteAPIGroupSpecifier];
 
 		PSSpecifier* enableAPIServerToggle = [PSSpecifier preferenceSpecifierNamed:@"Remote API Server"
@@ -458,7 +459,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 
 		PSSpecifier* autoLaunchGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
 		autoLaunchGroupSpecifier.name = @"Auto Launch on Boot";
-		[autoLaunchGroupSpecifier setProperty:@"Launches the selected app directly through the no-traffic On-Demand VPN trigger. TrollStore is not kept running in the background. Automatically skipped when the device is already jailbroken. Leave target empty to launch Dopamine by default." forKey:@"footerText"];
+		[autoLaunchGroupSpecifier setProperty:@"Automatically launches the selected app after reboot. Skipped automatically when the device is already jailbroken." forKey:@"footerText"];
 		[_specifiers addObject:autoLaunchGroupSpecifier];
 
 		PSSpecifier* autoLaunchToggle = [PSSpecifier preferenceSpecifierNamed:@"Auto Launch App"
@@ -492,6 +493,16 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 									edit:nil];
 		setupVPNSpecifier.buttonAction = @selector(setupAutoLaunchVPNPressed);
 		[_specifiers addObject:setupVPNSpecifier];
+
+		PSSpecifier* diagnosticsSpecifier = [PSSpecifier preferenceSpecifierNamed:@"Auto Launch Diagnostics"
+									target:self
+									set:nil
+									get:nil
+									detail:nil
+									cell:PSButtonCell
+									edit:nil];
+		diagnosticsSpecifier.buttonAction = @selector(showAutoLaunchDiagnosticsPressed);
+		[_specifiers addObject:diagnosticsSpecifier];
 
 		PSSpecifier* otherGroupSpecifier = [PSSpecifier emptyGroupSpecifier];
 		[otherGroupSpecifier setProperty:[NSString stringWithFormat:@"%@ %@\n\n© 2022-2026 Lars Fröder (opa334)\n\nTrollStore is NOT for piracy!\n\nCredits:\nGoogle TAG, @alfiecg_dev: CoreTrust bug\n@lunotech11, @SerenaKit, @tylinux, @TheRealClarity, @dhinakg, @khanhduytran0: Various contributions\n@ProcursusTeam: uicache, ldid\n@cstar_ow: uicache\n@saurik: ldid", APP_NAME, [self getTrollStoreVersion]] forKey:@"footerText"];
@@ -795,8 +806,90 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 
 - (void)setupAutoLaunchVPNPressed
 {
+	NSUserDefaults* tsDefaults = trollStoreUserDefaults();
+	if(![tsDefaults boolForKey:@"autoLaunchEnabled"])
+	{
+		[tsDefaults setObject:@YES forKey:@"autoLaunchEnabled"];
+		[tsDefaults synchronize];
+		[self reloadSpecifiers];
+	}
 	ts_syncAutoLaunchConfig();
+	[(TSAppDelegate *)[UIApplication sharedApplication].delegate registerHotspotWakeIfEnabled];
 	[self configureAutoLaunchVPNWithAlert:YES];
+}
+
+- (void)showAutoLaunchDiagnosticsPressed
+{
+	[NETunnelProviderManager loadAllFromPreferencesWithCompletionHandler:^(NSArray<NETunnelProviderManager*>* managers, NSError* loadError) {
+		NSString* vpnStatus = @"Not configured";
+		if(loadError)
+		{
+			vpnStatus = [NSString stringWithFormat:@"Load error: %@", loadError.localizedDescription];
+		}
+		else
+		{
+			NSString* providerID = @"com.opa334.TrollStore.PacketTunnel";
+			for(NETunnelProviderManager* candidate in managers)
+			{
+				NETunnelProviderProtocol* protocol = (NETunnelProviderProtocol*)candidate.protocolConfiguration;
+				if([protocol.providerBundleIdentifier isEqualToString:providerID])
+				{
+					NEVPNStatus st = candidate.connection.status;
+					NSString* stName = @"Unknown";
+					switch(st)
+					{
+						case NEVPNStatusInvalid: stName = @"Invalid"; break;
+						case NEVPNStatusDisconnected: stName = @"Disconnected"; break;
+						case NEVPNStatusConnecting: stName = @"Connecting"; break;
+						case NEVPNStatusConnected: stName = @"Connected"; break;
+						case NEVPNStatusReasserting: stName = @"Reasserting"; break;
+						case NEVPNStatusDisconnecting: stName = @"Disconnecting"; break;
+					}
+					vpnStatus = [NSString stringWithFormat:@"%@ (enabled=%d, onDemand=%d)", stName, candidate.enabled, candidate.onDemandEnabled];
+					break;
+				}
+			}
+		}
+
+		NSDictionary* cfg = ts_loadAutoLaunchConfig();
+		NSString* jbType = ts_detectActiveJailbreakType() ?: @"None";
+		NSString* resolvedDopamine = ts_resolveDopamineBundleId() ?: @"Not found";
+		BOOL doneThisBoot = ts_isAutoLaunchDoneThisBoot();
+		NSString* rawLog = [NSString stringWithContentsOfFile:TS_AUTOLAUNCH_LOG_PATH encoding:NSUTF8StringEncoding error:nil] ?: @"(empty)";
+		if(rawLog.length > 900)
+		{
+			rawLog = [@"...\n" stringByAppendingString:[rawLog substringFromIndex:rawLog.length - 900]];
+		}
+
+		NSString* msg = [NSString stringWithFormat:
+			@"Enabled: %@\nTarget: %@\nDopamine: %@\nJailbreak: %@\nDone This Boot: %@\nVPN: %@\n\nLog:\n%@",
+			[cfg[@"autoLaunchEnabled"] boolValue] ? @"ON" : @"OFF",
+			cfg[@"autoLaunchBundleId"] ?: @"com.opa334.Dopamine",
+			resolvedDopamine,
+			jbType,
+			doneThisBoot ? @"YES" : @"NO",
+			vpnStatus,
+			rawLog];
+
+		dispatch_async(dispatch_get_main_queue(), ^{
+			UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Auto Launch Diagnostics"
+																		   message:msg
+																	preferredStyle:UIAlertControllerStyleAlert];
+			[alert addAction:[UIAlertAction actionWithTitle:@"Test Launch" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
+				dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+					NSDictionary* c = ts_loadAutoLaunchConfig();
+					BOOL ok = ts_launchTargetsFromString(c[@"autoLaunchBundleId"], @"ManualTest");
+					ts_autoLaunchLog(@"[ManualTest] Result: %d", ok);
+				});
+			}]];
+			[alert addAction:[UIAlertAction actionWithTitle:@"Reset Boot Marker" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+				[[NSFileManager defaultManager] removeItemAtPath:TS_AUTOLAUNCH_DONE_PATH error:nil];
+				[[NSFileManager defaultManager] removeItemAtPath:TS_AUTOLAUNCH_LOG_PATH error:nil];
+			}]];
+			[alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+			[self presentViewController:alert animated:YES completion:nil];
+		});
+	}];
 }
 
 - (void)configureAutoLaunchVPNWithAlert:(BOOL)showAlert
@@ -804,16 +897,14 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 	[NETunnelProviderManager loadAllFromPreferencesWithCompletionHandler:^(NSArray<NETunnelProviderManager*>* managers, NSError* loadError) {
 		if(loadError)
 		{
-			if(showAlert)
-			{
-				dispatch_async(dispatch_get_main_queue(), ^{
-					UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Auto Launch VPN"
-																				   message:[NSString stringWithFormat:@"Failed to load VPN configs: %@", loadError.localizedDescription]
-																			preferredStyle:UIAlertControllerStyleAlert];
-					[alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
-					[self presentViewController:alert animated:YES completion:nil];
-				});
-			}
+			ts_autoLaunchLog(@"[Settings] Failed to load VPN configs: %@", loadError);
+			dispatch_async(dispatch_get_main_queue(), ^{
+				UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Auto Launch VPN"
+																			   message:[NSString stringWithFormat:@"Failed to load VPN configs: %@", loadError.localizedDescription]
+																		preferredStyle:UIAlertControllerStyleAlert];
+				[alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+				[self presentViewController:alert animated:YES completion:nil];
+			});
 			return;
 		}
 
@@ -836,30 +927,43 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 		manager.protocolConfiguration = protocol;
 		manager.localizedDescription = @"TrollStore Auto Launch";
 
-		NEOnDemandRuleConnect* wifi = [[NEOnDemandRuleConnect alloc] init];
-		wifi.interfaceTypeMatch = NEOnDemandRuleInterfaceTypeWiFi;
+		NEOnDemandRuleConnect* anyNetwork = [[NEOnDemandRuleConnect alloc] init];
+		anyNetwork.interfaceTypeMatch = NEOnDemandRuleInterfaceTypeAny;
 
-		NEOnDemandRuleConnect* cellular = [[NEOnDemandRuleConnect alloc] init];
-		cellular.interfaceTypeMatch = NEOnDemandRuleInterfaceTypeCellular;
-
-		manager.onDemandRules = @[ wifi, cellular ];
+		manager.onDemandRules = @[ anyNetwork ];
 		manager.onDemandEnabled = YES;
 		manager.enabled = YES;
 
 		[manager saveToPreferencesWithCompletionHandler:^(NSError* saveError) {
-			if(showAlert)
+			if(saveError)
 			{
+				ts_autoLaunchLog(@"[Settings] Failed to save VPN: %@", saveError);
 				dispatch_async(dispatch_get_main_queue(), ^{
-					NSString* title = saveError ? @"Error" : @"Auto Launch VPN";
-					NSString* msg = saveError ? [NSString stringWithFormat:@"Failed to save VPN: %@", saveError.localizedDescription]
-											  : @"Auto Launch VPN configured successfully!\n\nWhen your device connects to Wi-Fi or Cellular on boot, the target app will launch automatically.\n(No traffic is routed or captured).";
-					UIAlertController* alert = [UIAlertController alertControllerWithTitle:title
-																				   message:msg
+					UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Auto Launch VPN Error"
+																				   message:[NSString stringWithFormat:@"Failed to save VPN: %@", saveError.localizedDescription]
 																			preferredStyle:UIAlertControllerStyleAlert];
 					[alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
 					[self presentViewController:alert animated:YES completion:nil];
 				});
+				return;
 			}
+
+			ts_autoLaunchLog(@"[Settings] Saved Auto Launch VPN successfully");
+			[manager loadFromPreferencesWithCompletionHandler:^(NSError* reloadError) {
+				if(showAlert)
+				{
+					dispatch_async(dispatch_get_main_queue(), ^{
+						NSString* title = reloadError ? @"Error" : @"Auto Launch VPN";
+						NSString* msg = reloadError ? [NSString stringWithFormat:@"VPN saved, reload warning: %@", reloadError.localizedDescription]
+													: @"Auto Launch VPN is ready. Your selected app will open automatically after reboot when not jailbroken.";
+						UIAlertController* alert = [UIAlertController alertControllerWithTitle:title
+																					   message:msg
+																				preferredStyle:UIAlertControllerStyleAlert];
+						[alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+						[self presentViewController:alert animated:YES completion:nil];
+					});
+				}
+			}];
 		}];
 	}];
 }
@@ -876,6 +980,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 			{
 				candidate.enabled = NO;
 				candidate.onDemandEnabled = NO;
+				[candidate.connection stopVPNTunnel];
 				[candidate saveToPreferencesWithCompletionHandler:nil];
 				break;
 			}
@@ -895,6 +1000,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 	{
 		if([(NSNumber*)value boolValue])
 		{
+			[(TSAppDelegate *)[UIApplication sharedApplication].delegate registerHotspotWakeIfEnabled];
 			[self configureAutoLaunchVPNWithAlert:NO];
 		}
 		else

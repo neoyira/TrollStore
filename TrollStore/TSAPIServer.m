@@ -26,6 +26,7 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
 {
     int _serverSocket;
     dispatch_queue_t _serverQueue;
+    uint64_t _generation;
     AVAudioPlayer *_silentAudioPlayer;
     UIBackgroundTaskIdentifier _bgTask;
     BOOL _isRunning;
@@ -50,6 +51,8 @@ extern NSUserDefaults* trollStoreUserDefaults(void);
     if (self) {
         _port = 8080;
         _serverSocket = -1;
+        _serverQueue = dispatch_queue_create("com.opa334.trollstore.apiserver", DISPATCH_QUEUE_SERIAL);
+        _generation = 0;
         _isRunning = NO;
         _bgTask = UIBackgroundTaskInvalid;
 
@@ -255,9 +258,12 @@ static NSData* generateSilentWavData(void)
 
 - (void)start
 {
+    uint64_t gen = 0;
     @synchronized (self) {
         if (_isRunning) return;
         _isRunning = YES;
+        _generation++;
+        gen = _generation;
     }
 
     // The socket server itself is lightweight. Persistent audio/BKS keepalive is
@@ -265,18 +271,23 @@ static NSData* generateSilentWavData(void)
     if ([trollStoreUserDefaults() boolForKey:@"keepAPIServerInBackground"]) {
         [self startBackgroundKeepAlive];
     }
-    [self startSocketServer];
+    [self startSocketServerForGeneration:gen];
 }
 
 - (void)stop
 {
+    int fdToClose = -1;
     @synchronized (self) {
         if (!_isRunning) return;
         _isRunning = NO;
-        if (_serverSocket >= 0) {
-            close(_serverSocket);
-            _serverSocket = -1;
-        }
+        _generation++;
+        fdToClose = _serverSocket;
+        _serverSocket = -1;
+    }
+
+    if (fdToClose >= 0) {
+        shutdown(fdToClose, SHUT_RDWR);
+        close(fdToClose);
     }
 
     [self stopBackgroundKeepAlive];
@@ -284,20 +295,28 @@ static NSData* generateSilentWavData(void)
     NSLog(@"[TSAPIServer] Server stopped");
 }
 
-- (void)startSocketServer
+- (void)startSocketServerForGeneration:(uint64_t)gen
 {
-    _serverQueue = dispatch_queue_create("com.opa334.trollstore.apiserver", DISPATCH_QUEUE_SERIAL);
     dispatch_async(_serverQueue, ^{
-        self->_serverSocket = socket(AF_INET, SOCK_STREAM, 0);
-        if (self->_serverSocket < 0) {
+        @synchronized (self) {
+            if (!self->_isRunning || self->_generation != gen) {
+                return;
+            }
+        }
+
+        int listenFd = socket(AF_INET, SOCK_STREAM, 0);
+        if (listenFd < 0) {
             NSLog(@"[TSAPIServer] socket() failed: %d (%s)", errno, strerror(errno));
+            @synchronized (self) {
+                if (self->_generation == gen) self->_isRunning = NO;
+            }
             return;
         }
 
         int opt = 1;
-        setsockopt(self->_serverSocket, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+        setsockopt(listenFd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 #ifdef SO_NOSIGPIPE
-        setsockopt(self->_serverSocket, SOL_SOCKET, SO_NOSIGPIPE, &opt, sizeof(opt));
+        setsockopt(listenFd, SOL_SOCKET, SO_NOSIGPIPE, &opt, sizeof(opt));
 #endif
 
         struct sockaddr_in serv_addr;
@@ -306,34 +325,64 @@ static NSData* generateSilentWavData(void)
         serv_addr.sin_addr.s_addr = htonl(INADDR_ANY);
         serv_addr.sin_port = htons(self->_port ? self->_port : 8080);
 
-        if (bind(self->_serverSocket, (struct sockaddr *)&serv_addr, sizeof(serv_addr)) < 0) {
+        if (bind(listenFd, (struct sockaddr *)&serv_addr, sizeof(serv_addr)) < 0) {
             NSLog(@"[TSAPIServer] bind() failed: %d (%s)", errno, strerror(errno));
-            close(self->_serverSocket);
-            self->_serverSocket = -1;
+            close(listenFd);
+            @synchronized (self) {
+                if (self->_generation == gen) self->_isRunning = NO;
+            }
             return;
         }
 
-        if (listen(self->_serverSocket, 16) < 0) {
+        if (listen(listenFd, 16) < 0) {
             NSLog(@"[TSAPIServer] listen() failed: %d (%s)", errno, strerror(errno));
-            close(self->_serverSocket);
-            self->_serverSocket = -1;
+            close(listenFd);
+            @synchronized (self) {
+                if (self->_generation == gen) self->_isRunning = NO;
+            }
             return;
+        }
+
+        @synchronized (self) {
+            if (!self->_isRunning || self->_generation != gen) {
+                close(listenFd);
+                return;
+            }
+            self->_serverSocket = listenFd;
         }
 
         NSLog(@"[TSAPIServer] Pure BSD socket listening on 0.0.0.0:%d", self->_port ? self->_port : 8080);
 
-        while (self->_isRunning && self->_serverSocket >= 0) {
+        while (YES) {
+            BOOL shouldContinue = NO;
+            @synchronized (self) {
+                shouldContinue = (self->_isRunning && self->_generation == gen && self->_serverSocket == listenFd);
+            }
+            if (!shouldContinue) break;
+
             struct sockaddr_in client_addr;
             socklen_t client_len = sizeof(client_addr);
-            int client_fd = accept(self->_serverSocket, (struct sockaddr *)&client_addr, &client_len);
+            int client_fd = accept(listenFd, (struct sockaddr *)&client_addr, &client_len);
             if (client_fd < 0) {
-                if (!self->_isRunning) break;
+                int err = errno;
+                BOOL stillActive = NO;
+                @synchronized (self) {
+                    stillActive = (self->_isRunning && self->_generation == gen);
+                }
+                if (!stillActive || err == EBADF || err == EINVAL) break;
                 continue;
             }
 
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 [self handleClientConnection:client_fd];
             });
+        }
+
+        @synchronized (self) {
+            if (self->_serverSocket == listenFd) {
+                self->_serverSocket = -1;
+                close(listenFd);
+            }
         }
     });
 }
